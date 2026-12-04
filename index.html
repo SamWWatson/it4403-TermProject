@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Movie Finder</title>
+<style>
+:root{--bg:#10151f;--card:#1b2333;--text:#f1f3f7;--muted:#c3cad8;--accent:#ffd04a;--line:#3a465f}
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,Helvetica,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
+a,button,input,select{font:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.skip{position:absolute;left:-999px;top:0;background:var(--accent);color:#000;padding:8px}
+.skip:focus{left:8px;z-index:10}
+header{padding:16px;border-bottom:1px solid var(--line)}
+h1{margin:0 0 12px;font-size:1.6rem}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.tab,.btn{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px 14px;cursor:pointer}
+.tab[aria-pressed="true"]{background:var(--accent);color:#000;font-weight:bold}
+.btn:hover,.tab:hover{border-color:var(--accent)}
+.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.field{display:flex;flex-direction:column;gap:4px}
+label{font-size:.9rem;color:var(--muted)}
+input,select{padding:8px;border-radius:6px;border:1px solid var(--line);background:#fff;color:#000;min-width:170px}
+.sugg{position:relative}
+#suggestions{position:absolute;top:100%;left:0;right:0;background:#fff;color:#000;list-style:none;margin:0;padding:0;z-index:5;border-radius:0 0 6px 6px}
+#suggestions li{padding:8px;cursor:pointer}
+#suggestions li:hover,#suggestions li[aria-selected="true"]{background:#ffe9a0}
+main{padding:16px;max-width:1200px;margin:auto}
+h2{font-size:1.2rem;margin:0 0 12px}
+#status{min-height:1.5em;margin-bottom:8px}
+.error{color:#ff9d9d;font-weight:bold}
+.spinner{display:inline-block;width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s 1s linear infinite;vertical-align:middle;margin-right:8px}
+@keyframes s{to{transform:rotate(360deg)}}
+#grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:16px}
+.movie{background:var(--card);border-radius:8px;overflow:hidden;display:flex;flex-direction:column}
+.movie button.open{background:none;border:0;color:inherit;text-align:left;padding:0;cursor:pointer;width:100%}
+.movie img,.ph{width:100%;aspect-ratio:2/3;object-fit:cover;display:block;background:#2b3550}
+.ph{display:flex;align-items:center;justify-content:center;color:var(--muted);padding:8px;text-align:center}
+.info{padding:8px}
+.info strong{display:block}
+.rate{color:var(--accent)}
+.row{display:flex;gap:6px;padding:0 8px 8px;flex-wrap:wrap}
+.row .btn{padding:4px 8px;font-size:.85rem}
+.pager{display:flex;gap:12px;align-items:center;justify-content:center;margin:20px 0}
+.pager .btn:disabled{opacity:.5;cursor:not-allowed}
+dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;max-width:760px;width:92%;padding:20px}
+dialog::backdrop{background:rgba(0,0,0,.7)}
+.detail{display:flex;gap:16px;flex-wrap:wrap}
+.detail img{width:200px;max-width:100%;border-radius:8px;align-self:flex-start}
+.detail .txt{flex:1;min-width:220px}
+@media (max-width:520px){#grid{grid-template-columns:repeat(2,1fr)}input,select{min-width:0;width:100%}.field{flex:1 1 140px}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to results</a>
+<header>
+  <h1>Movie Finder</h1>
+  <nav aria-label="Movie lists">
+    <button class="tab" data-mode="popular" aria-pressed="true">Popular</button>
+    <button class="tab" data-mode="top" aria-pressed="false">Top Rated</button>
+    <button class="tab" data-mode="fav" aria-pressed="false">Favorites <span id="favCount"></span></button>
+    <button class="tab" data-mode="watch" aria-pressed="false">Watchlist <span id="watchCount"></span></button>
+  </nav>
+  <div class="controls" role="search">
+    <div class="field sugg">
+      <label for="q">Search by title</label>
+      <input id="q" type="search" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="suggestions">
+      <ul id="suggestions" role="listbox" hidden></ul>
+    </div>
+    <button class="btn" id="searchBtn" type="button">Search</button>
+    <div class="field">
+      <label for="genre">Filter by genre</label>
+      <select id="genre"><option value="">All genres</option></select>
+    </div>
+    <div class="field">
+      <label for="sort">Sort by</label>
+      <select id="sort">
+        <option value="popularity.desc">Popularity</option>
+        <option value="vote_average.desc">Rating</option>
+        <option value="primary_release_date.desc">Newest</option>
+      </select>
+    </div>
+  </div>
+</header>
+<main id="main" tabindex="-1">
+  <h2 id="heading">Popular Movies</h2>
+  <div id="status" role="status" aria-live="polite"></div>
+  <ul id="grid"></ul>
+  <div class="pager">
+    <button class="btn" id="prev" type="button">Previous</button>
+    <span id="pageInfo"></span>
+    <button class="btn" id="next" type="button">Next</button>
+  </div>
+</main>
+<dialog id="dlg" aria-labelledby="dTitle">
+  <div id="dBody"></div>
+  <p><button class="btn" id="dClose" type="button">Close</button></p>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+<script>
+$(function () {
+  // Put your own TMDB v3 API key here
+  var KEY = "YOUR_TMDB_API_KEY";
+  var API = "https://api.themoviedb.org/3";
+  var IMG = "https://image.tmdb.org/t/p/";
+  var st = { mode: "popular", page: 1, query: "", genre: "", sort: "popularity.desc", pages: 1 };
+  var genres = {};
+  var $grid = $("#grid"), $status = $("#status");
+
+  function esc(s) { return $("<div>").text(s == null ? "" : s).html(); }
+  function store(k) { try { return JSON.parse(localStorage.getItem(k)) || []; } catch (e) { return []; } }
+  function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function has(k, id) { return store(k).some(function (m) { return m.id === id; }); }
+
+  function api(path, params) {
+    return $.ajax({ url: API + path, data: $.extend({ api_key: KEY, language: "en-US" }, params), dataType: "json", timeout: 10000 });
+  }
+  function loading(on) {
+    $status.html(on ? '<span class="spinner" aria-hidden="true"></span>Loading...' : "");
+  }
+  function fail(xhr) {
+    var msg = xhr.status === 401 ? "The API key is missing or invalid." :
+              xhr.status === 404 ? "That item could not be found." :
+              xhr.statusText === "timeout" ? "The request timed out. Please try again." :
+              "Something went wrong while contacting TMDB. Please try again.";
+    $status.html('<span class="error">' + esc(msg) + "</span>");
+  }
+
+  function updateCounts() {
+    $("#favCount").text("(" + store("fav").length + ")");
+    $("#watchCount").text("(" + store("watch").length + ")");
+  }
+
+  function card(m) {
+    var year = (m.release_date || "").slice(0, 4) || "N/A";
+    var img = m.poster_path
+      ? '<img src="' + IMG + 'w342' + m.poster_path + '" alt="Poster for ' + esc(m.title) + '" loading="lazy">'
+      : '<div class="ph">No poster available</div>';
+    var rating = m.vote_average ? m.vote_average.toFixed(1) + " / 10" : "Not rated";
+    var f = has("fav", m.id), w = has("watch", m.id);
+    return '<li class="movie" data-id="' + m.id + '">' +
+      '<button class="open" type="button" aria-label="View details for ' + esc(m.title) + '">' + img +
+      '<div class="info"><strong>' + esc(m.title) + '</strong>' + year + ' &middot; <span class="rate">' + rating + '</span></div></button>' +
+      '<div class="row">' +
+      '<button class="btn fav" type="button" aria-pressed="' + f + '">' + (f ? "Unfavorite" : "Favorite") + '</button>' +
+      '<button class="btn watch" type="button" aria-pressed="' + w + '">' + (w ? "Remove from list" : "Watchlist") + '</button>' +
+      '</div></li>';
+  }
+
+  var cache = {};
+  function render(list) {
+    $grid.empty();
+    if (!list.length) { $status.text("No movies found."); return; }
+    list.forEach(function (m) { cache[m.id] = m; });
+    $grid.html(list.map(card).join(""));
+  }
+
+  function heading() {
+    var t = { popular: "Popular Movies", top: "Top Rated Movies", fav: "My Favorites", watch: "My Watchlist" }[st.mode];
+    if (st.mode === "search") t = 'Results for "' + st.query + '"';
+    if (st.mode === "genre") t = (genres[st.genre] || "Genre") + " Movies";
+    $("#heading").text(t);
+    $(".tab").each(function () { $(this).attr("aria-pressed", $(this).data("mode") === st.mode); });
+  }
+
+  function load() {
+    heading();
+    updateCounts();
+    if (st.mode === "fav" || st.mode === "watch") {
+      st.pages = 1; st.page = 1;
+      loading(false);
+      var list = store(st.mode);
+      render(list);
+      if (!list.length) $status.text("Nothing saved here yet. Use the buttons on a movie to add it.");
+      pager();
+      return;
+    }
+    var path, params = { page: st.page };
+    if (st.mode === "search") { path = "/search/movie"; params.query = st.query; }
+    else if (st.mode === "genre") { path = "/discover/movie"; params.with_genres = st.genre; params.sort_by = st.sort; params["vote_count.gte"] = 50; }
+    else if (st.mode === "top") { path = "/movie/top_rated"; }
+    else { path = "/movie/popular"; }
+    loading(true);
+    $grid.empty();
+    api(path, params).done(function (d) {
+      loading(false);
+      st.pages = Math.min(d.total_pages || 1, 500);
+      var res = d.results;
+      if (st.mode === "search" && st.sort !== "popularity.desc") {
+        var key = st.sort === "vote_average.desc" ? "vote_average" : "release_date";
+        res = res.slice().sort(function (a, b) { return key === "vote_average" ? b[key] - a[key] : (b[key] || "").localeCompare(a[key] || ""); });
+      }
+      render(res);
+      pager();
+    }).fail(function (xhr) { fail(xhr); pager(); });
+  }
+
+  function pager() {
+    $("#prev").prop("disabled", st.page <= 1);
+    $("#next").prop("disabled", st.page >= st.pages);
+    $("#pageInfo").text("Page " + st.page + " of " + st.pages);
+  }
+
+  function go(mode, extra) { $.extend(st, { mode: mode, page: 1 }, extra); load(); $("#main").focus(); }
+
+  // Genres
+  api("/genre/movie/list").done(function (d) {
+    d.genres.forEach(function (g) {
+      genres[g.id] = g.name;
+      $("#genre").append($("<option>").val(g.id).text(g.name));
+    });
+  }).fail(fail);
+
+  // Tabs
+  $(".tab").on("click", function () {
+    $("#q").val(""); $("#genre").val("");
+    go($(this).data("mode"), { query: "", genre: "" });
+  });
+  // Search
+  function doSearch() {
+    var q = $.trim($("#q").val());
+    hideSugg();
+    if (!q) { $status.html('<span class="error">Please type a movie title to search.</span>'); return; }
+    $("#genre").val("");
+    go("search", { query: q, genre: "" });
+  }
+  $("#searchBtn").on("click", doSearch);
+  // Genre and sort
+  $("#genre").on("change", function () {
+    var g = $(this).val();
+    $("#q").val("");
+    if (g) go("genre", { genre: g, query: "" }); else go("popular", { genre: "", query: "" });
+  });
+  $("#sort").on("change", function () { st.sort = $(this).val(); st.page = 1; if (st.mode === "genre" || st.mode === "search") load(); });
+  // Paging
+  $("#prev").on("click", function () { if (st.page > 1) { st.page--; load(); $("#main").focus(); } });
+  $("#next").on("click", function () { if (st.page < st.pages) { st.page++; load(); $("#main").focus(); } });
+
+  // Suggestions
+  var timer, idx = -1;
+  function hideSugg() { $("#suggestions").prop("hidden", true).empty(); $("#q").attr("aria-expanded", "false"); idx = -1; }
+  $("#q").on("input", function () {
+    var v = $.trim($(this).val());
+    clearTimeout(timer);
+    if (v.length < 2) { hideSugg(); return; }
+    timer = setTimeout(function () {
+      api("/search/movie", { query: v }).done(function (d) {
+        var items = d.results.slice(0, 6);
+        if (!items.length) { hideSugg(); return; }
+        $("#suggestions").html(items.map(function (m) {
+          return '<li role="option" aria-selected="false">' + esc(m.title) + "</li>";
+        }).join("")).prop("hidden", false);
+        $("#q").attr("aria-expanded", "true");
+        idx = -1;
+      });
+    }, 300);
+  }).on("keydown", function (e) {
+    var $li = $("#suggestions li");
+    if (e.key === "Enter") { e.preventDefault(); if (idx >= 0) $(this).val($li.eq(idx).text()); doSearch(); }
+    else if (e.key === "Escape") hideSugg();
+    else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && $li.length) {
+      e.preventDefault();
+      idx = (idx + (e.key === "ArrowDown" ? 1 : -1) + $li.length) % $li.length;
+      $li.attr("aria-selected", "false").eq(idx).attr("aria-selected", "true");
+    }
+  });
+  $("#suggestions").on("click", "li", function () { $("#q").val($(this).text()); doSearch(); });
+  $(document).on("click", function (e) { if (!$(e.target).closest(".sugg").length) hideSugg(); });
+
+  // Lists
+  function toggle(key, id, $btn, onText, offText) {
+    var list = store(key), m = cache[id];
+    var i = list.findIndex(function (x) { return x.id === id; });
+    if (i >= 0) list.splice(i, 1); else if (m) list.push(m);
+    save(key, list);
+    var on = i < 0;
+    $btn.attr("aria-pressed", on).text(on ? onText : offText);
+    updateCounts();
+    if (st.mode === key) load();
+  }
+  $grid.on("click", ".fav", function () { toggle("fav", +$(this).closest(".movie").data("id"), $(this), "Unfavorite", "Favorite"); });
+  $grid.on("click", ".watch", function () { toggle("watch", +$(this).closest(".movie").data("id"), $(this), "Remove from list", "Watchlist"); });
+
+  // Details
+  var dlg = document.getElementById("dlg"), opener = null;
+  $grid.on("click", ".open", function () {
+    opener = this;
+    var id = $(this).closest(".movie").data("id");
+    $("#dBody").html('<p><span class="spinner" aria-hidden="true"></span>Loading details...</p>');
+    if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
+    api("/movie/" + id, { append_to_response: "credits" }).done(function (m) {
+      var cast = (m.credits.cast || []).slice(0, 8).map(function (c) { return esc(c.name); }).join(", ") || "Not available";
+      var gen = (m.genres || []).map(function (g) { return esc(g.name); }).join(", ") || "Not available";
+      var img = m.poster_path ? '<img src="' + IMG + 'w342' + m.poster_path + '" alt="Poster for ' + esc(m.title) + '">' : "";
+      $("#dBody").html('<div class="detail">' + img + '<div class="txt"><h2 id="dTitle">' + esc(m.title) + "</h2>" +
+        "<p><strong>Released:</strong> " + esc(m.release_date || "N/A") + " | <strong>Runtime:</strong> " + (m.runtime || "N/A") + " min</p>" +
+        "<p><strong>Rating:</strong> " + (m.vote_average ? m.vote_average.toFixed(1) : "N/A") + " / 10</p>" +
+        "<p><strong>Genres:</strong> " + gen + "</p>" +
+        "<p>" + esc(m.overview || "No overview available.") + "</p>" +
+        "<p><strong>Cast:</strong> " + cast + "</p></div></div>");
+    }).fail(function (xhr) {
+      $("#dBody").html('<p class="error">Could not load details. Please close this window and try again.</p>');
+    });
+  });
+  function closeDlg() { if (dlg.close) dlg.close(); else dlg.removeAttribute("open"); if (opener) opener.focus(); }
+  $("#dClose").on("click", closeDlg);
+  $(dlg).on("click", function (e) { if (e.target === dlg) closeDlg(); });
+
+  load();
+});
+</script>
+</body>
+</html>
